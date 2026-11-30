@@ -75,7 +75,7 @@ async function readBook(buf){const get=await unzip(buf);
  const tg={};for(const r of rel.getElementsByTagName('Relationship'))tg[r.getAttribute('Id')]=r.getAttribute('Target');
  const sheets={};for(const s of wb.getElementsByTagName('sheet')){const id=s.getAttribute('r:id')||s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');let t=tg[id];t=t.startsWith('/')?t.slice(1):'xl/'+t;sheets[s.getAttribute('name')]=t}
  return async name=>{if(!sheets[name])return null;const d=xml(await get(sheets[name])),rows=[];
-  for(const row of d.getElementsByTagName('row')){const r=[];for(const c of row.getElementsByTagName('c')){const vv=c.getElementsByTagName('v')[0];if(!vv)continue;const t=c.getAttribute('t');let val=vv.textContent;
+  for(const row of d.getElementsByTagName('row')){const r=[];for(const c of row.getElementsByTagName('c')){const vv=c.getElementsByTagName('v')[0],t=c.getAttribute('t');if(!vv&&t!=='inlineStr')continue;let val=vv?vv.textContent:[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');
     if(t==='s')val=ss[+val];else if(t==='str'||t==='e'||t==='b')val=val;else{const x=parseFloat(val);if(!isNaN(x))val=x}
     r[colIdx(c.getAttribute('r'))]=val}rows[+row.getAttribute('r')]=r}return rows}}
 /* ---------- picture ---------- */
@@ -99,9 +99,20 @@ const num=v=>typeof v==='number'?v:(parseFloat(v)||0);
 $('f').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;const st=$('st'),out=$('out');out.innerHTML='';st.textContent='Reading '+file.name+'…';
  try{const book=await readBook(await file.arrayBuffer());const main=await book('Main Sheet'),s5=await book('Sheet5');
   if(!main)throw new Error('No "Main Sheet" in this file');
-  const data={};for(let r=4;r<main.length;r++){const a=main[r];if(!a||a[1]==null)continue;const code=String(Math.round(num(a[1]))||a[1]).trim();if(data[code])continue;
-   data[code]={code,nm:String(a[6]??'').trim(),cat:String(a[3]??'').trim(),thr:num(a[7]),base:num(a[8]),pr:num(a[9]),el:num(a[10]),act:num(a[18]),war:num(a[19]),pw:null,ew:null}}
-  if(s5)for(let r=2;r<s5.length;r++){const a=s5[r];if(!a||a[2]==null)continue;const code=String(Math.round(num(a[2]))||a[2]).trim();if(data[code]&&data[code].pw==null){data[code].pw=a[11];data[code].ew=a[12]}}
+  const T=v=>String(v??'').trim().toLowerCase(),warn=[];
+  let hr=-1;for(let r=0;r<Math.min(main.length,20)&&hr<0;r++){const x=main[r];if(x&&Array.from(x).some(v=>T(v)==='bs cust id'))hr=r}
+  const H=hr>=0?Array.from(main[hr],T):[],G=hr>0&&main[hr-1]?Array.from(main[hr-1],T):[];
+  const pick=(nm,fn,dflt)=>{const i=H.findIndex(fn);if(i>=0)return i;warn.push(nm);return dflt};
+  const C0={code:pick('dealer code',x=>x==='bs cust id',1),cat:pick('category',x=>x==='category ho',3),nm:pick('dealer name',x=>x==='dealers name',6),thr:pick('thruster',x=>x==='thruster',7),base:pick('base target',x=>x==='base target',8),pr:pick('prime target',x=>/^prime t/.test(x),9),el:pick('elite target',x=>/^elite t/.test(x),10)};
+  let ac=G.indexOf('actual'),tt=ac>=0?H.indexOf('ttl',ac):-1;C0.act=tt>=0?tt+1:(warn.push('actual'),18);
+  const wi=G.indexOf('warranty');C0.war=wi>=0?wi:(warn.push('warranty'),19);
+  const data={};for(let r=(hr>=0?hr+1:4);r<main.length;r++){const a=main[r];if(!a||a[C0.code]==null)continue;const code=String(Math.round(num(a[C0.code]))||a[C0.code]).trim();if(data[code])continue;
+   data[code]={code,nm:String(a[C0.nm]??'').trim(),cat:String(a[C0.cat]??'').trim(),thr:num(a[C0.thr]),base:num(a[C0.base]),pr:num(a[C0.pr]),el:num(a[C0.el]),act:num(a[C0.act]),war:num(a[C0.war]),pw:null,ew:null}}
+  window.__warn=warn;
+  if(s5){let sh=-1;for(let r=0;r<Math.min(s5.length,10)&&sh<0;r++){const x=s5[r];if(x&&Array.from(x).some(v=>T(v)==='entity'))sh=r}
+   const SH=sh>=0?Array.from(s5[sh],T):[],ec=sh>=0?SH.indexOf('entity'):2,pc=SH.indexOf('prime reward'),xc=SH.indexOf('elite reward');if(sh<0||pc<0||xc<0)warn.push('rewards');
+   const P=pc>=0?pc:11,X=xc>=0?xc:12;
+   for(let r=(sh>=0?sh+1:2);r<s5.length;r++){const a=s5[r];if(!a||a[ec]==null)continue;const code=String(Math.round(num(a[ec]))||a[ec]).trim();if(data[code]&&data[code].pw==null){data[code].pw=a[P];data[code].ew=a[X]}}}
   const tpl=ls.get('tpl',DEF_TPL),lines=ls.get('lst',DEF_LIST).split('\n').map(l=>l.trim()).filter(Boolean);
   let S={};const key='sent'+new Date().toDateString();try{S=JSON.parse(ls.get(key,'{}'))}catch(e){}
   let n=0,missing=[];
@@ -118,6 +129,6 @@ $('f').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;const s
    if(!['B-SHOP','B-SHOP MEGA','SELECT','SELECT UPC'].includes(d.cat.toUpperCase()))card.insertBefore(Object.assign(document.createElement('div'),{className:'warn',textContent:'Category "'+d.cat+'" not recognised: slab targets show "-"'}),cv);
    b.onclick=()=>cv.toBlob(async bl=>{const f=new File([bl],c+'.png',{type:'image/png'});if(!(navigator.canShare&&navigator.canShare({files:[f]}))){b.textContent='Sharing not supported here: use Save picture + Chat';return}
     try{await navigator.share({files:[f],text:msg});cb.checked=true;cb.onchange();b.textContent='Sent ✓ (tap to send again)'}catch(e){}},'image/png');out.appendChild(card)});
-  st.textContent=n+' dealer pictures ready'+(missing.length?'. Not found in this file: '+missing.join(', '):'.');
+  st.textContent=n+' dealer pictures ready'+(missing.length?'. Not found in this file: '+missing.join(', '):'.')+(window.__warn&&window.__warn.length?' Check: could not find column(s) for '+window.__warn.join(', ')+' (used old position).':'');
  }catch(e){st.textContent='Could not read this file: '+e.message}};
 </script></main></body></html>
