@@ -1,0 +1,100 @@
+<!DOCTYPE html><html><head><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dealer Sender"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dealer Sender</title>
+<style>
+body{margin:0;font:16px sans-serif;background:#eef2ee;color:#111}main{max-width:720px;margin:auto;padding:10px}
+h1{font-size:22px;margin:6px 0}.card{background:#fff;border-radius:10px;padding:10px;margin:10px 0;box-shadow:0 1px 3px #0002}.card.d{opacity:.5}
+canvas{width:100%;border:1px solid #ccc;display:block;margin:6px 0}
+button,.pick{display:block;width:100%;min-height:48px;border:0;border-radius:24px;background:#128c4a;color:#fff;font:bold 17px sans-serif;margin-top:6px;text-align:center;line-height:48px}
+.pick input{display:none}.card a{display:inline-block;margin:8px 10px 0 0;color:#128c4a}
+.hd{display:flex;gap:8px;align-items:center}.hd b{flex:1}.hd label{display:flex;gap:4px;align-items:center}.hd input{width:22px;height:22px}
+.warn{background:#fff3c4;color:#5a4500;padding:6px 10px;border-radius:6px;font-size:14px;margin:6px 0}
+textarea{width:100%;box-sizing:border-box;font:14px monospace}#st{margin:8px 0;font-weight:600}details{margin:10px 0}
+</style></head><body><main>
+<h1>Dealer updates <span id="dt"></span></h1>
+<label class="pick">1 · Choose today's Excel file<input id="f" type="file" accept=".xlsx,.xlsm"></label>
+<div id="st">No file chosen yet.</div>
+<details><summary>Message and dealer list (edit once, it is remembered)</summary>
+<p>Message — use {name} and {code}:</p><textarea id="tpl" rows="4"></textarea>
+<p>Dealers — one per line: <code>code, phone</code> (two numbers: <code>phone1/phone2</code>):</p><textarea id="lst" rows="10"></textarea>
+<button id="sv" type="button">Save changes</button></details>
+<div id="out"></div>
+<script>
+const DEF_LIST=``;
+const DEF_TPL="Dear {name}, please find your Swarna Utsav status (Dealer Code {code}).";
+const ls={get(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const $=id=>document.getElementById(id);
+$('tpl').value=ls.get('tpl',DEF_TPL);$('lst').value=ls.get('lst',DEF_LIST);
+$('dt').textContent=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+$('sv').onclick=()=>{ls.set('tpl',$('tpl').value);ls.set('lst',$('lst').value);$('sv').textContent='Saved ✓';setTimeout(()=>$('sv').textContent='Save changes',1500)};
+/* ---------- minimal xlsx reader ---------- */
+async function inflate(u8){const ds=new DecompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(ds.readable).arrayBuffer())}
+async function unzip(buf){const u=new Uint8Array(buf),v=new DataView(buf);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+ const n=v.getUint16(e+10,true);let p=v.getUint32(e+16,true);const files={};
+ for(let i=0;i<n;i++){const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),off=v.getUint32(p+42,true);
+  const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+  const lh=off+30+v.getUint16(off+26,true)+v.getUint16(off+28,true);files[name]={m,d:u.subarray(lh,lh+cs)}}
+ return async nm=>{const f=files[nm];if(!f)return null;return new TextDecoder().decode(f.m===0?f.d:await inflate(f.d))}}
+const xml=s=>new DOMParser().parseFromString(s,'application/xml');
+const colIdx=r=>{let c=0;for(const ch of r.replace(/\d/g,''))c=c*26+ch.charCodeAt(0)-64;return c-1};
+async function readBook(buf){const get=await unzip(buf);
+ const ss=[];const sx=await get('xl/sharedStrings.xml');if(sx)for(const si of xml(sx).getElementsByTagName('si'))ss.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));
+ const wb=xml(await get('xl/workbook.xml')),rel=xml(await get('xl/_rels/workbook.xml.rels'));
+ const tg={};for(const r of rel.getElementsByTagName('Relationship'))tg[r.getAttribute('Id')]=r.getAttribute('Target');
+ const sheets={};for(const s of wb.getElementsByTagName('sheet')){const id=s.getAttribute('r:id')||s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');let t=tg[id];t=t.startsWith('/')?t.slice(1):'xl/'+t;sheets[s.getAttribute('name')]=t}
+ return async name=>{if(!sheets[name])return null;const d=xml(await get(sheets[name])),rows=[];
+  for(const row of d.getElementsByTagName('row')){const r=[];for(const c of row.getElementsByTagName('c')){const vv=c.getElementsByTagName('v')[0],t=c.getAttribute('t');if(!vv&&t!=='inlineStr')continue;let val=vv?vv.textContent:[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');
+    if(t==='s')val=ss[+val];else if(t==='str'||t==='e'||t==='b')val=val;else{const x=parseFloat(val);if(!isNaN(x))val=x}
+    r[colIdx(c.getAttribute('r'))]=val}rows[+row.getAttribute('r')]=r}return rows}}
+/* ---------- picture ---------- */
+const P='#A02B93',LP='#ECD5EA',BL='#156082',OR='#E97132',BR='#753919',PE='#FCE3D6',Y='#FFFF00',W='#FFF',K='#000';
+const CW={B:330,C:95,D:100,E:100,G:150,H:160,I:100,J:118,K:340},O='BCDEGHIJK',RH={2:46,3:46,4:46,5:46,6:46,7:46,8:40,9:46,10:76,11:46,12:46,13:46};
+const x=c=>20+[...O.slice(0,O.indexOf(c))].reduce((s,k)=>s+CW[k],0),y=r=>{let s=20;for(let i=2;i<r;i++)s+=RH[i];return s};
+const vch=v=>v==null||v==='-'||v===''?'-':(typeof v==='number'?v+' GOLD VOUCHER':String(v));
+function draw(d){const{code,nm,cat,thr,act,war,base,pr,el,pw,ew}=d,u=(cat||'').toUpperCase(),sel=u.startsWith('SELECT'),ok=['B-SHOP','B-SHOP MEGA','SELECT','SELECT UPC'].includes(u);
+const cv=document.createElement('canvas');cv.width=1550;cv.height=632;const g=cv.getContext('2d');g.fillStyle=W;g.fillRect(0,0,1550,632);g.font='bold 30px Calibri,Carlito,Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
+const C=(a,r,t,bg,fg=K,b=a,r2=r)=>{const X=x(a),Y=y(r),w=x(b)+CW[b]-X,h=y(r2)+RH[r2]-Y;g.fillStyle=bg;g.fillRect(X,Y,w,h);g.lineWidth=2;g.strokeStyle=K;g.strokeRect(X,Y,w,h);g.fillStyle=fg;const L=String(t??'').split('\n');L.forEach((s,i)=>g.fillText(s,X+w/2,Y+h/2+(i-(L.length-1)/2)*32))};
+const s=ok?[7,14,21].map(v=>thr+(sel?v:v*5/7)):null,hh=ok?(sel?['0','1.5%','2%']:['0','1%','1.5%']):['-','-','-'];
+C('B',2,'Dealer Code',P,W);C('C',2,code,P,W,'E');C('B',3,nm,P,W,'E');C('G',3,"Swarna Utsav(Nov'26-Jan'27)",BL,W,'J');
+C('B',4,'Category',P,W);C('C',4,cat||'-',P,W,'E');C('G',4,'Base Target',BL,W,'I');C('J',4,base,BL,W);
+C('B',5,'',LP);C('C',5,'Target',LP);C('D',5,'Actual',LP);C('E',5,'',LP);['Slab','Target','Actual','Balance','Rewards'].forEach((t,i)=>C('GHIJK'[i],5,t,BL,W));
+C('B',6,'Thruster',LP);C('C',6,thr,W);C('D',6,act,W);C('E',6,thr-act,W);C('G',6,'Prime',OR,W);C('H',6,pr,W);C('I',6,act,W);C('J',6,pr-act,W);C('K',6,vch(pw),Y);
+C('B',7,'Current Month Warranty',LP);C('C',7,war,W,K,'D');C('E',7,act?Math.round(war/act*100)+'%':'-',Y);C('G',7,'Elite',OR,W);C('H',7,el,W);C('I',7,act,W);C('J',7,el-act,W);C('K',7,vch(ew),Y);
+C('B',9,"Diwali Delight Nov'26",BR,W,'E');C('G',9,"1st Nov-28th Nov'26",BR,W,'H');['Slab','Target','Actual','Balance','Overall\nOfftake','16" & Above'].forEach((t,i)=>C('BCDEGH'[i],10,t,BR,W));
+[11,12,13].forEach((r,i)=>{C('B',r,['Slab 1-Target','Slab 2-Target','Slab 3- Target'][i],PE);C('C',r,s?s[i]:'-',W);C('D',r,act,W);C('E',r,s?s[i]-act:'-',W);C('G',r,'1.25%',Y);C('H',r,hh[i],Y)});return cv}
+/* ---------- build ---------- */
+const num=v=>typeof v==='number'?v:(parseFloat(v)||0);
+$('f').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;const st=$('st'),out=$('out');out.innerHTML='';st.textContent='Reading '+file.name+'…';
+ try{const book=await readBook(await file.arrayBuffer());const main=await book('Main Sheet'),s5=await book('Sheet5');
+  if(!main)throw new Error('No "Main Sheet" in this file');
+  const T=v=>String(v??'').trim().toLowerCase(),warn=[];
+  let hr=-1;for(let r=0;r<Math.min(main.length,20)&&hr<0;r++){const x=main[r];if(x&&Array.from(x).some(v=>T(v)==='bs cust id'))hr=r}
+  const H=hr>=0?Array.from(main[hr],T):[],G=hr>0&&main[hr-1]?Array.from(main[hr-1],T):[];
+  const pick=(nm,fn,dflt)=>{const i=H.findIndex(fn);if(i>=0)return i;warn.push(nm);return dflt};
+  const C0={code:pick('dealer code',x=>x==='bs cust id',1),cat:pick('category',x=>x==='category ho',3),nm:pick('dealer name',x=>x==='dealers name',6),thr:pick('thruster',x=>x==='thruster',7),base:pick('base target',x=>x==='base target',8),pr:pick('prime target',x=>/^prime t/.test(x),9),el:pick('elite target',x=>/^elite t/.test(x),10)};
+  let ac=G.indexOf('actual'),tt=ac>=0?H.indexOf('ttl',ac):-1;C0.act=tt>=0?tt+1:(warn.push('actual'),18);
+  const wi=G.indexOf('warranty');C0.war=wi>=0?wi:(warn.push('warranty'),19);
+  const data={};for(let r=(hr>=0?hr+1:4);r<main.length;r++){const a=main[r];if(!a||a[C0.code]==null)continue;const code=String(Math.round(num(a[C0.code]))||a[C0.code]).trim();if(data[code])continue;
+   data[code]={code,nm:String(a[C0.nm]??'').trim(),cat:String(a[C0.cat]??'').trim(),thr:num(a[C0.thr]),base:num(a[C0.base]),pr:num(a[C0.pr]),el:num(a[C0.el]),act:num(a[C0.act]),war:num(a[C0.war]),pw:null,ew:null}}
+  window.__warn=warn;
+  if(s5){let sh=-1;for(let r=0;r<Math.min(s5.length,10)&&sh<0;r++){const x=s5[r];if(x&&Array.from(x).some(v=>T(v)==='entity'))sh=r}
+   const SH=sh>=0?Array.from(s5[sh],T):[],ec=sh>=0?SH.indexOf('entity'):2,pc=SH.indexOf('prime reward'),xc=SH.indexOf('elite reward');if(sh<0||pc<0||xc<0)warn.push('rewards');
+   const P=pc>=0?pc:11,X=xc>=0?xc:12;
+   for(let r=(sh>=0?sh+1:2);r<s5.length;r++){const a=s5[r];if(!a||a[ec]==null)continue;const code=String(Math.round(num(a[ec]))||a[ec]).trim();if(data[code]&&data[code].pw==null){data[code].pw=a[P];data[code].ew=a[X]}}}
+  const tpl=ls.get('tpl',DEF_TPL),lines=ls.get('lst',DEF_LIST).split('\n').map(l=>l.trim()).filter(Boolean);if(!lines.length){st.textContent='First paste your dealer list (code, phone per line) in the box at the top, then choose the Excel again.';return}
+  let S={};const key='sent'+new Date().toDateString();try{S=JSON.parse(ls.get(key,'{}'))}catch(e){}
+  let n=0,missing=[];
+  lines.forEach(l=>{const[c,p]=l.split(',').map(s=>s.trim());const d=data[c];if(!d){missing.push(c);return}
+   n++;const cv=draw(d),phones=(p||'').split('/').map(s=>s.trim()).filter(Boolean),msg=tpl.replace(/\{name\}/g,d.nm).replace(/\{code\}/g,d.code);
+   const card=document.createElement('div');card.className='card'+(S[c]?' d':'');
+   card.innerHTML='<div class="hd"><b>'+n+'. '+d.nm.replace(/</g,'&lt;')+'</b><label><input type="checkbox"'+(S[c]?' checked':'')+'> Sent</label></div><small>'+c+' · '+phones.join(' / ')+'</small>';
+   const cb=card.querySelector('input');cb.onchange=()=>{S[c]=cb.checked;ls.set(key,JSON.stringify(S));card.classList.toggle('d',cb.checked)};
+   card.appendChild(cv);const NAT=!!window.Android;const b=document.createElement('button');
+   if(NAT){phones.forEach(ph=>{const nb=document.createElement('button');nb.textContent='Send to '+ph;nb.onclick=()=>{try{Android.sendToWhatsApp(cv.toDataURL('image/png').split(',')[1],ph,msg)}catch(e){nb.textContent='Could not open WhatsApp'}};card.appendChild(nb)})}else{b.textContent='2 · Send on WhatsApp';card.appendChild(b)}
+   if(!NAT)phones.forEach(ph=>{const a=document.createElement('a');a.href='https://wa.me/91'+ph+'?text='+encodeURIComponent(msg);a.textContent='Chat '+ph;card.appendChild(a)});
+   if(!NAT){const dl=document.createElement('a');dl.textContent='Save picture';dl.href='#';dl.onclick=e=>{e.preventDefault();cv.toBlob(bl=>{const u=URL.createObjectURL(bl),z=document.createElement('a');z.href=u;z.download=c+'.png';z.click()})};card.appendChild(dl)}
+   if(d.pw==null)card.insertBefore(Object.assign(document.createElement('div'),{className:'warn',textContent:'No reward found in Sheet5 for this dealer'}),cv);
+   if(!['B-SHOP','B-SHOP MEGA','SELECT','SELECT UPC'].includes(d.cat.toUpperCase()))card.insertBefore(Object.assign(document.createElement('div'),{className:'warn',textContent:'Category "'+d.cat+'" not recognised: slab targets show "-"'}),cv);
+   b.onclick=()=>cv.toBlob(async bl=>{const f=new File([bl],c+'.png',{type:'image/png'});if(!(navigator.canShare&&navigator.canShare({files:[f]}))){b.textContent='Sharing not supported here: use Save picture + Chat';return}
+    try{await navigator.share({files:[f],text:msg});cb.checked=true;cb.onchange();b.textContent='Sent ✓ (tap to send again)'}catch(e){}},'image/png');out.appendChild(card)});
+  st.textContent=n+' dealer pictures ready'+(missing.length?'. Not found in this file: '+missing.join(', '):'.')+(window.__warn&&window.__warn.length?' Check: could not find column(s) for '+window.__warn.join(', ')+' (used old position).':'');
+ }catch(e){st.textContent='Could not read this file: '+e.message}};
+</script></main></body></html>
