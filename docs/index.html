@@ -26,7 +26,19 @@ $('tpl').value=ls.get('tpl',DEF_TPL);$('lst').value=ls.get('lst',DEF_LIST);
 $('dt').textContent=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short'});
 $('sv').onclick=()=>{ls.set('tpl',$('tpl').value);ls.set('lst',$('lst').value);$('sv').textContent='Saved ✓';setTimeout(()=>$('sv').textContent='Save changes',1500)};
 /* ---------- minimal xlsx reader ---------- */
-async function inflate(u8){const ds=new DecompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(ds.readable).arrayBuffer())}
+const LB=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],LX=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],DB=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577],DX=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+function mkH(lens){const cnt=new Uint16Array(16),sym=new Uint16Array(lens.length),offs=new Uint16Array(16);for(const l of lens)cnt[l]++;cnt[0]=0;for(let i=1;i<16;i++)offs[i]=offs[i-1]+cnt[i-1];for(let i=0;i<lens.length;i++)if(lens[i])sym[offs[lens[i]]++]=i;return{cnt,sym}}
+function inflateRaw(src){let p=0,bb=0,bc=0,o=new Uint8Array(src.length*4+1024),op=0;
+const bits=n=>{while(bc<n){bb|=src[p++]<<bc;bc+=8}const v=bb&((1<<n)-1);bb>>>=n;bc-=n;return v};
+const dec=h=>{let code=0,first=0,idx=0;for(let l=1;l<16;l++){code|=bits(1);const c=h.cnt[l];if(code-c<first)return h.sym[idx+(code-first)];idx+=c;first+=c;first<<=1;code<<=1}throw Error('bad data')};
+const ens=n=>{if(op+n>o.length){const t=new Uint8Array(Math.max(o.length*2,op+n));t.set(o);o=t}};
+let last;do{last=bits(1);const t=bits(2);
+if(t===0){bb=0;bc=0;const len=src[p]|src[p+1]<<8;p+=4;ens(len);o.set(src.subarray(p,p+len),op);op+=len;p+=len}
+else{let lh,dh;if(t===1){const l=new Uint8Array(288);l.fill(8,0,144);l.fill(9,144,256);l.fill(7,256,280);l.fill(8,280,288);lh=mkH(l);dh=mkH(new Uint8Array(30).fill(5))}
+else{const nl=bits(5)+257,nd=bits(5)+1,nc=bits(4)+4,ord=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],cl=new Uint8Array(19);for(let i=0;i<nc;i++)cl[ord[i]]=bits(3);const ch=mkH(cl),ls=new Uint8Array(nl+nd);for(let i=0;i<nl+nd;){const s=dec(ch);if(s<16)ls[i++]=s;else{let pr=0,rep;if(s===16){pr=ls[i-1];rep=3+bits(2)}else if(s===17)rep=3+bits(3);else rep=11+bits(7);while(rep--)ls[i++]=pr}}lh=mkH(ls.subarray(0,nl));dh=mkH(ls.subarray(nl))}
+for(;;){const s=dec(lh);if(s<256){ens(1);o[op++]=s}else if(s===256)break;else{const si=s-257,len=LB[si]+bits(LX[si]),ds=dec(dh),dist=DB[ds]+bits(DX[ds]);ens(len);for(let k=0;k<len;k++){o[op]=o[op-dist];op++}}}}
+}while(!last);return o.slice(0,op)}
+async function inflate(u8){if(typeof DecompressionStream==='undefined')return inflateRaw(u8);try{const ds=new DecompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(ds.readable).arrayBuffer())}catch(e){return inflateRaw(u8)}}
 async function unzip(buf){const u=new Uint8Array(buf),v=new DataView(buf);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
  const n=v.getUint16(e+10,true);let p=v.getUint32(e+16,true);const files={};
  for(let i=0;i<n;i++){const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),off=v.getUint32(p+42,true);
