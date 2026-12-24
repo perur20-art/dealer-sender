@@ -55,7 +55,7 @@ const cv=document.createElement('canvas');cv.width=1550;cv.height=560;const g=cv
 const FF='Carlito,Calibri,Roboto,Arial,sans-serif';
 const C=(a,r,t,bg,fg=K,b=a,r2=r)=>{const X=x(a),Y=y(r),w=x(b)+CW[b]-X,h=y(r2)+RH[r2]-Y;g.fillStyle=bg;g.fillRect(X,Y,w,h);g.lineWidth=2;g.strokeStyle=K;g.strokeRect(X,Y,w,h);g.fillStyle=fg;const L=String(t??'').split('\n');g.font='bold 30px '+FF;const mw=Math.max(...L.map(s=>g.measureText(s).width));if(mw>w-14)g.font='bold '+Math.max(13,Math.floor(30*(w-14)/mw))+'px '+FF;L.forEach((s,i)=>g.fillText(s,X+w/2,Y+h/2+(i-(L.length-1)/2)*32))};
 const s=ok?[7,14,21].map(v=>thr+(sel?v:v*5/7)):null;
-const btd=t=>3*t-(nov-act-0);
+const btd=t=>3*t-(nov+act+0);
 C('B',2,'Dealer Code',P,W);C('C',2,code,P,W,'E');C('B',3,nm,P,W,'E');C('H',3,"Swarna Utsav(DEC'26)",BL,W,'K');
 C('B',4,'Category',P,W);C('C',4,cat||'-',P,W,'E');C('H',4,'Base Target',BL,W,'J');C('K',4,base,BL,W);
 C('B',5,'',LP);C('C',5,'Target',LP);C('D',5,'Actual',LP);C('E',5,'',LP);['Slab','Target','Actual','Balance','Rewards'].forEach((t,i)=>C('HIJKL'[i],5,t,BL,W));
